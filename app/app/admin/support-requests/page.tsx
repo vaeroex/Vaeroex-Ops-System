@@ -3,24 +3,27 @@ import type { Route } from "next";
 import { SupportRequestsInbox } from "@/components/admin/SupportRequestsInbox";
 import { ErrorNotice } from "@/components/operations/ErrorNotice";
 import { getVaeroexAdminAccess } from "@/lib/admin/vaeroex-admin";
-import { SUPPORT_PAGE_SIZE, SUPPORT_REQUEST_LIST_FIELDS, supportFilters, supportPageHref, supportSearchExpression } from "@/lib/admin/support-requests";
+import { SUPPORT_UUID, SUPPORT_PAGE_SIZE, SUPPORT_REQUEST_LIST_FIELDS, supportFilters, supportPageHref, supportSearchExpression } from "@/lib/admin/support-requests";
 
 type AdminSupportRequestsPageProps = {
-  searchParams?: Promise<{ q?: string | string[]; status?: string | string[]; view?: string | string[]; page?: string | string[] }>;
+  searchParams?: Promise<{ request?: string | string[]; q?: string | string[]; status?: string | string[]; view?: string | string[]; page?: string | string[] }>;
 };
 
 export default async function AdminSupportRequestsPage({ searchParams }: AdminSupportRequestsPageProps) {
-  const filters = supportFilters(await searchParams);
+  const params = await searchParams;
+  const filters = supportFilters(params);
+  const request = typeof params?.request === "string" && SUPPORT_UUID.test(params.request) ? params.request : null;
   const access = await getVaeroexAdminAccess();
   if (!access.allowed || !access.admin) return <ErrorNotice message={access.error} />;
 
   let query = access.admin.from("support_requests").select(SUPPORT_REQUEST_LIST_FIELDS, { count: "exact" });
-  if (filters.q) query = query.or(supportSearchExpression(filters.q));
+  if (request) query = query.eq("id", request);
+  else if (filters.q) query = query.or(supportSearchExpression(filters.q));
   if (filters.status) query = query.eq("status", filters.status);
   if (filters.view === "active") query = query.is("archived_at", null).is("deleted_at", null);
   if (filters.view === "archived") query = query.not("archived_at", "is", null).is("deleted_at", null);
   if (filters.view === "deleted") query = query.not("deleted_at", "is", null);
-  const offset = (filters.page - 1) * SUPPORT_PAGE_SIZE;
+  const offset = request ? 0 : (filters.page - 1) * SUPPORT_PAGE_SIZE;
   const { data, error, count } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).range(offset, offset + SUPPORT_PAGE_SIZE - 1);
   const rows = data || [];
   const workspaceIds = [...new Set(rows.map((request) => request.workspace_id).filter((id): id is string => Boolean(id)))];

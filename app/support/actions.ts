@@ -2,6 +2,8 @@
 
 import { notifyPublicInquiry } from "@/lib/email/inquiry-notification";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { notifyWalkthroughChat } from "@/lib/contact/walkthrough-chat";
 import { z } from "zod";
 import { INQUIRY_CATEGORIES, isProjectInquiry, type ContactFormState } from "@/lib/contact/inquiries";
 import type { Route } from "next";
@@ -159,7 +161,7 @@ async function submitSupportRequest(formData: FormData): Promise<ContactFormStat
       status: "open",
       ...(text(formData, "return_path") === "/contact" ? { notification_status: "pending" } : {})
     })
-    .select("id")
+    .select("id,created_at")
     .maybeSingle();
 
   if (error || !supportRequest?.id) {
@@ -188,6 +190,10 @@ async function submitSupportRequest(formData: FormData): Promise<ContactFormStat
   }); } catch { console.error("support_saved_audit_failed", { requestId: supportRequest.id }); }
 
   if (text(formData, "return_path") === "/contact") {
+    if (issueType === INQUIRY_CATEGORIES["drug-discovery"]) {
+      const inquiry = { id: supportRequest.id, organization: company, createdAt: supportRequest.created_at };
+      after(() => notifyWalkthroughChat(inquiry));
+    }
     try { await notifyPublicInquiry(admin, { id: supportRequest.id, name, email, category: issueType, message: `${message.slice(0, 900)}\n\n${contextLines.join("\n").slice(0, 280)}` }); }
     catch { console.error("inquiry_notification_unavailable", { requestId: supportRequest.id }); }
   }
